@@ -86,3 +86,12 @@ jobs:
           curl -fsS --max-time 5 "http://${SERVER_HOST}:8001/import.html" >/dev/null
           curl -fsS --max-time 5 "http://${SERVER_HOST}:8001/chat.html" >/dev/null
           echo "部署成功：http://${SERVER_HOST}:8001/import.html"
+
+      - name: 清理服务器临时文件与密钥
+        if: always()
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+        run: |
+          if [ -z "$SERVER_HOST" ]; then exit 0; fi
+          ssh -i ~/.ssh/id_ed25519 "root@${SERVER_HOST}" \
+            "rm -rf /opt/zhanggui-zhiku_gha_staging /opt/zhanggui-zhiku_gha_upload.tar.gz"
