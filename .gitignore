@@ -25,7 +25,8 @@ logs/
 cache/
 *.log
 
-# 大体积手册压缩包（超过 GitHub 单文件 100MB 限制，仅保留本地）
+# 本地手册素材库（约 707MB，仅保留本地，不进仓库；系统上传文档走 local_storage/）
+doc/
 *.zip
 *.7z
 *.rar
