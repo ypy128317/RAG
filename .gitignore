@@ -5,6 +5,7 @@
 *.pem
 *.key
 deploy/cloud_secrets.env
+.deploy_secrets.env
 
 # Python 环境与缓存
 .venv/
