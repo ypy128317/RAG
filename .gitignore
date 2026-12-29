@@ -1,0 +1,47 @@
+# 环境变量与密钥（含 DashScope / MinerU API Key，禁止提交）
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+deploy/cloud_secrets.env
+
+# Python 环境与缓存
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# 数据与模型产物
+data/
+milvus_lite.db/
+milvus_lite.db
+local_storage/
+output/
+logs/
+cache/
+*.log
+
+# 大体积手册压缩包（超过 GitHub 单文件 100MB 限制，仅保留本地）
+*.zip
+*.7z
+*.rar
+
+# 备份文件与自动生成的临时文件
+*.bak
+*.bak.*
+
+# 部署临时打包目录与本地产物
+.deploy_staging/
+.deploy_staging_code/
+.deploy_staging.tar.gz
+deploy/demo_chunks.json
+*.tar.gz
+
+# IDE 与系统文件
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

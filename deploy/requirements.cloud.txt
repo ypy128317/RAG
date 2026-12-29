@@ -1,0 +1,31 @@
+# 云端精简依赖：不含 torch / FlagEmbedding / BGE-M3 / magic-pdf / transformers / modelscope
+# 向量化与精排通过 DashScope API 完成， Milvus Lite 仅负责本地存储与检索
+anyio==4.12.1
+fastapi==0.135.1
+grandalf==0.8
+httpx==0.28.1
+itsdangerous==2.2.0
+langchain==1.2.12
+langchain-core==1.2.19
+langchain-openai==1.1.11
+langchain-text-splitters==1.1.1
+langgraph==1.1.2
+loguru==0.7.3
+milvus-lite==3.2.2
+minio==7.2.20
+mongomock==4.3.0
+neo4j==5.28.1
+numpy==2.4.3
+openai==2.28.0
+openai-agents==0.4.2
+pillow==12.1.1
+pydantic==2.10.6
+pymilvus==2.6.10
+pymongo==4.16.0
+PyMuPDF==1.24.14
+python-dotenv==1.2.2
+python-multipart==0.0.22
+regex==2026.2.28
+requests==2.32.5
+starlette==0.52.1
+uvicorn==0.42.0

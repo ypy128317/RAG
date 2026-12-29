@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>文件导入服务</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f5f7fa;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            justify-content: center;
+        }
+        .container {
+            width: 100%;
+            max-width: 800px;
+            background-color: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #2c3e50;
+            text-align: center;
+            margin-bottom: 30px;
+        }
+        .upload-area {
+            border: 2px dashed #3498db;
+            border-radius: 8px;
+            padding: 40px;
+            text-align: center;
+            cursor: pointer;
+            transition: background-color 0.3s;
+            margin-bottom: 20px;
+        }
+        .upload-area:hover {
+            background-color: #ecf6fd;
+        }
+        .upload-icon {
+            font-size: 48px;
+            color: #3498db;
+            margin-bottom: 10px;
+        }
+        .file-input {
+            display: none;
+        }
+        .btn {
+            background-color: #3498db;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 16px;
+            transition: background-color 0.3s;
+        }
+        .btn:hover {
+            background-color: #2980b9;
+        }
+        .btn:disabled {
+            background-color: #bdc3c7;
+            cursor: not-allowed;
+        }
+        .file-list {
+            margin-top: 30px;
+        }
+        .file-item {
+            background-color: #fff;
+            border: 1px solid #e0e0e0;
+            border-radius: 6px;
+            padding: 15px;
+            margin-bottom: 10px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .file-info {
+            display: flex;
+            flex-direction: column;
+            flex: 1;
+            margin-right: 20px;
+        }
+        .file-name {
+            font-weight: 600;
+            color: #333;
+        }
+        .file-size {
+            font-size: 12px;
+            color: #7f8c8d;
+            margin-top: 4px;
+        }
+        .status-badge {
+            padding: 5px 10px;
+            border-radius: 15px;
+            font-size: 12px;
+            font-weight: bold;
+            color: white;
+            min-width: 80px;
+            text-align: center;
+        }
+        .status-uploading { background-color: #f39c12; }
+        .status-processing { background-color: #3498db; }
+        .status-completed { background-color: #2ecc71; }
+        .status-error { background-color: #e74c3c; }
+        
+        /* 简单的进度条 */
+        .progress-bar-container {
+            width: 100%;
+            height: 4px;
+            background-color: #f0f0f0;
+            margin-top: 8px;
+            border-radius: 2px;
+            overflow: hidden;
+            display: none;
+        }
+        .progress-bar {
+            height: 100%;
+            background-color: #f39c12;
+            width: 0%;
+            transition: width 0.3s, background-color 0.3s;
+        }
+
+        /* 任务日志（可展开/收起） */
+        .log-details {
+            margin-top: 8px;
+            font-size: 12px;
+            color: #7f8c8d;
+        }
+        .log-details summary {
+            cursor: pointer;
+            user-select: none;
+            color: #6c7a89;
+        }
+        .log-list {
+            margin: 6px 0 0 16px;
+            padding: 0;
+        }
+        .log-list li {
+            margin: 2px 0;
+            line-height: 1.4;
+        }
+
+        /* ===== 多租户：登录与知识库选择 ===== */
+        .auth-box { background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:12px 14px; margin-bottom:16px; font-size:14px; }
+        .auth-row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:8px; }
+        .auth-box input { padding:7px 9px; border:1px solid #cbd5e1; border-radius:5px; font-size:13px; outline:none; }
+        .auth-box select { padding:7px 9px; border:1px solid #cbd5e1; border-radius:5px; font-size:13px; }
+        .btn-sm { background:#3498db; color:#fff; border:none; padding:7px 14px; border-radius:5px; cursor:pointer; font-size:13px; }
+        .btn-sm:hover { background:#2980b9; }
+        .btn-sm.secondary { background:#64748b; }
+        .btn-sm.secondary:hover { background:#475569; }
+        .auth-msg { color:#e74c3c; font-size:12px; }
+        .auth-who { color:#1e3a5f; font-weight:600; margin-right:8px; }
+        .quota-line { font-size:12px; color:#64748b; margin-top:6px; }
+
+        /* ===== 多租户：成员管理弹窗 ===== */
+        .modal-mask { position:fixed; inset:0; background:rgba(15,23,42,.45); display:none; align-items:center; justify-content:center; z-index:99; }
+        .modal-card { background:#fff; border-radius:12px; padding:20px; width:560px; max-width:92vw; max-height:88vh; overflow:auto; box-shadow:0 10px 30px rgba(0,0,0,.2); }
+        .modal-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; font-size:16px; font-weight:600; color:#2c3e50; }
+        .modal-sub { color:#64748b; font-size:12px; margin-bottom:8px; }
+        .invite-line { background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:8px 10px; font-size:12px; color:#334155; margin-bottom:10px; line-height:1.7; }
+        .invite-line code { background:#e2e8f0; padding:1px 6px; border-radius:4px; font-size:12px; letter-spacing:1px; }
+        .member-table { width:100%; border-collapse:collapse; font-size:13px; margin-top:6px; }
+        .member-table th, .member-table td { text-align:left; padding:7px 8px; border-bottom:1px solid #eef2f7; }
+        .member-table th { color:#64748b; font-weight:500; font-size:12px; }
+        .role-tag { display:inline-block; padding:1px 8px; border-radius:10px; font-size:12px; }
+        .role-owner { background:#e0edff; color:#1d4ed8; }
+        .role-member { background:#e7f8ef; color:#15803d; }
+        .role-viewer { background:#f1f5f9; color:#475569; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>📄 知识库文件导入</h1>
+
+    <div class="auth-box">
+        <div id="authLoggedOut">
+            <div class="auth-row">
+                <input id="regTenant" placeholder="公司/租户名（注册时填）" style="width:160px">
+                <input id="regInvite" placeholder="邀请码（加入已有公司填）" style="width:170px">
+                <input id="regUser" placeholder="用户名" style="width:110px">
+                <input id="regPass" type="password" placeholder="密码（≥6位）" style="width:115px">
+            </div>
+            <div class="auth-row">
+                <button class="btn-sm" onclick="doLogin()">登录</button>
+                <button class="btn-sm secondary" onclick="doRegister()">注册（新公司自动建库；已有公司填邀请码）</button>
+                <span id="authMsg" class="auth-msg"></span>
+            </div>
+        </div>
+        <div id="authLoggedIn" style="display:none">
+            <div class="auth-row" style="margin-bottom:0">
+                <span id="whoami" class="auth-who"></span>
+                <span>当前知识库：</span>
+                <select id="kbSelect" onchange="onKbChange()"></select>
+                <button class="btn-sm secondary" onclick="openMembers()">成员</button>
+                <button class="btn-sm secondary" onclick="doLogout()">退出</button>
+            </div>
+            <div id="quotaInfo" class="quota-line"></div>
+        </div>
+    </div>
+
+    <!-- 成员管理弹窗（owner 可添加/移除成员；其他成员只读查看） -->
+    <div id="memberModal" class="modal-mask">
+        <div class="modal-card">
+            <div class="modal-head">
+                <span>知识库成员管理</span>
+                <button class="btn-sm secondary" onclick="closeMembers()">关闭</button>
+            </div>
+            <div id="memberKbName" class="modal-sub"></div>
+            <div class="invite-line" id="inviteLine">
+                租户邀请码：<code id="inviteCode">—</code>（同公司同事注册时填「公司名 + 邀请码」即可加入本公司；仅租户管理员可见）
+            </div>
+            <div id="memberAddRow" class="auth-row" style="display:none">
+                <select id="candSelect" style="min-width:140px"></select>
+                <select id="roleSelect">
+                    <option value="member">成员（可读写）</option>
+                    <option value="viewer">只读（仅提问）</option>
+                </select>
+                <button class="btn-sm" onclick="addMember()">添加成员</button>
+                <span id="memberMsg" class="auth-msg"></span>
+            </div>
+            <table class="member-table">
+                <thead><tr><th>用户名</th><th>角色</th><th style="width:80px"></th></tr></thead>
+                <tbody id="memberTbody"></tbody>
+            </table>
+        </div>
+    </div>
+    
+    <div class="upload-area" id="dropZone" onclick="onDropZoneClick()">
+        <div class="upload-icon">☁️</div>
+        <p id="dropHint">点击或拖拽文件到此处 (PDF/MD)</p>
+        <input type="file" id="fileInput" class="file-input" multiple accept=".pdf,.md">
+    </div>
+
+    <div id="fileList" class="file-list">
+        <!-- 文件列表将在这里生成 -->
+    </div>
+</div>
+
+<script>
+    const dropZone = document.getElementById('dropZone');
+    const fileInput = document.getElementById('fileInput');
+    const fileList = document.getElementById('fileList');
+    
+    // 模拟后端API地址
+    const API_BASE = `${location.protocol}//${location.host}`.includes('http') ? `${location.protocol}//${location.host}` : 'http://127.0.0.1:8010';
+
+    // ===== 多租户：登录态、知识库选择 =====
+    let TOKEN = localStorage.getItem('rag_token') || '';
+    let KB_ID = localStorage.getItem('rag_kb_id') || '';
+    let KBS = [];
+    let QUOTA = null;
+    function escapeHtml(str){
+        return String(str).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#039;');
+    }
+    function currentKb(){ return KBS.find(k => k.kb_id === KB_ID) || null; }
+    function isOwner(){ const k = currentKb(); return !!k && k.role === 'owner'; }
+    function isReadonly(){ const k = currentKb(); return !!k && k.role === 'viewer'; }
+    function authHeaders(extra) {
+        const h = Object.assign({}, extra || {});
+        if (TOKEN) h['Authorization'] = 'Bearer ' + TOKEN;
+        if (KB_ID) h['X-KB-Id'] = KB_ID;
+        return h;
+    }
+    function handle401(){
+        TOKEN = ''; KB_ID = ''; KBS = []; QUOTA = null; window.__user = null;
+        localStorage.removeItem('rag_token'); localStorage.removeItem('rag_kb_id');
+        renderAuth();
+    }
+    function showAuthMsg(msg) { document.getElementById('authMsg').textContent = msg || ''; }
+    function renderAuth() {
+        const logged = !!TOKEN;
+        document.getElementById('authLoggedOut').style.display = logged ? 'none' : 'block';
+        document.getElementById('authLoggedIn').style.display = logged ? 'block' : 'none';
+        if (logged) {
+            const sel = document.getElementById('kbSelect');
+            sel.innerHTML = KBS.length
+                ? KBS.map(k => `<option value="${k.kb_id}" ${k.kb_id===KB_ID?'selected':''}>${escapeHtml(k.name)}（${k.role}）</option>`).join('')
+                : '<option value="">未分配知识库</option>';
+            if (!KB_ID && KBS.length) { KB_ID = KBS[0].kb_id; localStorage.setItem('rag_kb_id', KB_ID); }
+            const roleLabel = {owner:'所有者', member:'成员', viewer:'只读'};
+            const k = currentKb();
+            document.getElementById('whoami').textContent = (window.__user ? window.__user.username + ' @ ' + window.__user.tenant_name + (k ? ' · ' + (roleLabel[k.role] || '') : ' · 未分配知识库') : '');
+            // 配额用量
+            const qi = document.getElementById('quotaInfo');
+            if (QUOTA) {
+                qi.textContent = `租户配额：文档 ${QUOTA.used_docs}/${QUOTA.max_docs}，存储 ${(QUOTA.used_storage_bytes/1048576).toFixed(1)}/${QUOTA.max_storage_mb} MB，知识库 ${QUOTA.used_kbs}/${QUOTA.max_kbs}`;
+            } else { qi.textContent = ''; }
+            // 只读成员禁止上传 / 未分配知识库提示
+            const hint = document.getElementById('dropHint');
+            if (!k) {
+                hint.textContent = '当前账号尚未被分配知识库：请联系公司管理员在「成员」中把您加入知识库并设置角色';
+                dropZone.style.borderColor = '#cbd5e1';
+            } else if (isReadonly()) {
+                hint.textContent = '只读成员：可以提问查看，但不能上传文档（如需上传请联系知识库所有者调整角色）';
+                dropZone.style.borderColor = '#cbd5e1';
+            } else {
+                hint.textContent = '点击或拖拽文件到此处 (PDF/MD)';
+                dropZone.style.borderColor = '#3498db';
+            }
+        } else {
+            QUOTA = null;
+        }
+    }
+    async function applyAuthResult(data) {
+        TOKEN = data.token; KBS = data.kbs || []; window.__user = data.user; QUOTA = data.quota || null;
+        KB_ID = (KBS[0] && KBS[0].kb_id) || '';
+        localStorage.setItem('rag_token', TOKEN);
+        localStorage.setItem('rag_kb_id', KB_ID);
+        renderAuth();
+    }
+    async function doLogin() {
+        showAuthMsg('');
+        try {
+            const r = await fetch(`${API_BASE}/api/auth/login`, {method:'POST', headers:{'Content-Type':'application/json'},
+                body: JSON.stringify({username: document.getElementById('regUser').value.trim(), password: document.getElementById('regPass').value})});
+            const d = await r.json();
+            if (!r.ok) throw new Error(d.detail || '登录失败');
+            await applyAuthResult(d);
+        } catch (e) { showAuthMsg(e.message); }
+    }
+    async function doRegister() {
+        showAuthMsg('');
+        try {
+            const r = await fetch(`${API_BASE}/api/auth/register`, {method:'POST', headers:{'Content-Type':'application/json'},
+                body: JSON.stringify({tenant_name: document.getElementById('regTenant').value.trim(),
+                    invite_code: document.getElementById('regInvite').value.trim(),
+                    username: document.getElementById('regUser').value.trim(), password: document.getElementById('regPass').value})});
+            const d = await r.json();
+            if (!r.ok) throw new Error(d.detail || '注册失败');
+            await applyAuthResult(d);
+        } catch (e) { showAuthMsg(e.message); }
+    }
+    function doLogout() {
+        TOKEN = ''; KB_ID = ''; KBS = []; QUOTA = null; window.__user = null;
+        localStorage.removeItem('rag_token'); localStorage.removeItem('rag_kb_id');
+        renderAuth();
+    }
+    function onKbChange() {
+        KB_ID = document.getElementById('kbSelect').value;
+        localStorage.setItem('rag_kb_id', KB_ID);
+        renderAuth();
+    }
+    async function initAuth() {
+        if (!TOKEN) { renderAuth(); return; }
+        try {
+            const r = await fetch(`${API_BASE}/api/auth/me`, {headers: authHeaders()});
+            if (!r.ok) throw new Error('登录已失效');
+            const d = await r.json();
+            window.__user = d.user; KBS = d.kbs || []; QUOTA = d.quota || null;
+            if (!KBS.some(k => k.kb_id === KB_ID)) KB_ID = (KBS[0] && KBS[0].kb_id) || '';
+            localStorage.setItem('rag_kb_id', KB_ID);
+        } catch (e) { TOKEN = ''; KBS = []; QUOTA = null; }
+        renderAuth();
+    }
+    initAuth();
+
+    // ===== 多租户：成员管理弹窗 =====
+    function openMembers(){
+        if (!TOKEN || !KB_ID) return;
+        document.getElementById('memberModal').style.display = 'flex';
+        document.getElementById('memberMsg').textContent = '';
+        loadMembers();
+    }
+    function closeMembers(){ document.getElementById('memberModal').style.display = 'none'; }
+    async function loadMembers(){
+        try {
+            const r = await fetch(`${API_BASE}/api/kb/${encodeURIComponent(KB_ID)}/members`, {headers: authHeaders()});
+            if (r.status === 401) { handle401(); return; }
+            const d = await r.json();
+            if (!r.ok) { document.getElementById('memberMsg').textContent = d.detail || '加载成员失败'; return; }
+            const k = currentKb();
+            document.getElementById('memberKbName').textContent = '当前知识库：' + ((k && k.name) || KB_ID) + ' · 我的角色：' + (({owner:'所有者', member:'成员（可读写）', viewer:'只读（仅提问）'})[d.my_role] || d.my_role);
+            // 邀请码仅租户管理员（创建该公司的账号）可见，只读成员/普通成员都看不到
+            const inviteLine = document.getElementById('inviteLine');
+            const inviteCodeEl = document.getElementById('inviteCode');
+            if (window.__user && window.__user.is_tenant_admin) {
+                inviteLine.style.display = '';
+                inviteCodeEl.textContent = '…';
+                fetch(`${API_BASE}/api/tenant/invite`, {headers: authHeaders()})
+                    .then(async r2 => { if (!r2.ok) throw new Error(); return r2.json(); })
+                    .then(x => { inviteCodeEl.textContent = x.invite_code || '—'; })
+                    .catch(() => { inviteLine.style.display = 'none'; inviteCodeEl.textContent = '—'; });
+            } else {
+                inviteLine.style.display = 'none';
+                inviteCodeEl.textContent = '—';
+            }
+            const tbody = document.getElementById('memberTbody');
+            tbody.innerHTML = '';
+            const roleLabel = {owner:'所有者', member:'成员（可读写）', viewer:'只读（仅提问）'};
+            const roleTag = {owner:'role-owner', member:'role-member', viewer:'role-viewer'};
+            d.members.forEach(m => {
+                const tr = document.createElement('tr');
+                const canRemove = d.my_role === 'owner' && m.role !== 'owner';
+                tr.innerHTML = `<td>${escapeHtml(m.username)}</td><td><span class="role-tag ${roleTag[m.role] || 'role-member'}">${roleLabel[m.role] || m.role}</span></td>
+                    <td>${canRemove ? `<button class="btn-sm secondary" onclick="removeMember(${Number(m.user_id)}, '${escapeHtml(m.username)}')">移除</button>` : ''}</td>`;
+                tbody.appendChild(tr);
+            });
+            const addRow = document.getElementById('memberAddRow');
+            addRow.style.display = d.my_role === 'owner' ? 'flex' : 'none';
+            if (d.my_role === 'owner') await loadCandidates();
+        } catch (e) {
+            document.getElementById('memberMsg').textContent = '加载成员失败：' + (e.message || e);
+        }
+    }
+    async function loadCandidates(){
+        const sel = document.getElementById('candSelect');
+        try {
+            const r = await fetch(`${API_BASE}/api/kb/${encodeURIComponent(KB_ID)}/member_candidates`, {headers: authHeaders()});
+            const d = await r.json();
+            const list = (r.ok && Array.isArray(d.candidates)) ? d.candidates : [];
+            if (!list.length) {
+                sel.innerHTML = '<option value="">无可添加的同公司用户</option>';
+            } else {
+                sel.innerHTML = list.map(c => `<option value="${escapeHtml(c.username)}">${escapeHtml(c.username)}</option>`).join('');
+            }
+        } catch (e) {
+            sel.innerHTML = '<option value="">候选加载失败</option>';
+        }
+    }
+    async function addMember(){
+        const msg = document.getElementById('memberMsg');
+        msg.textContent = '';
+        const username = document.getElementById('candSelect').value;
+        if (!username) { msg.textContent = '没有可添加的用户：请先把租户邀请码发给同公司同事，让其注册后即可添加'; return; }
+        try {
+            const r = await fetch(`${API_BASE}/api/kb/${encodeURIComponent(KB_ID)}/members`, {
+                method: 'POST', headers: authHeaders({'Content-Type':'application/json'}),
+                body: JSON.stringify({username, role: document.getElementById('roleSelect').value})
+            });
+            if (r.status === 401) { handle401(); return; }
+            const d = await r.json();
+            if (!r.ok) throw new Error(d.detail || '添加失败');
+            await loadMembers();
+            msg.textContent = '已添加 ' + username + '（' + (d.role === 'viewer' ? '只读' : '可读写') + '）';
+        } catch (e) { msg.textContent = e.message || String(e); }
+    }
+    async function removeMember(userId, name){
+        if (!confirm(`确定把 ${name} 移出当前知识库吗？`)) return;
+        const msg = document.getElementById('memberMsg');
+        msg.textContent = '';
+        try {
+            const r = await fetch(`${API_BASE}/api/kb/${encodeURIComponent(KB_ID)}/members/${userId}`, {method:'DELETE', headers: authHeaders()});
+            if (r.status === 401) { handle401(); return; }
+            const d = await r.json();
+            if (!r.ok) throw new Error(d.detail || '移除失败');
+            await loadMembers();
+            msg.textContent = '已移除 ' + name;
+        } catch (e) { msg.textContent = e.message || String(e); }
+    }
+
+    function onDropZoneClick(){
+        if (!TOKEN) { alert('请先登录'); return; }
+        if (!KB_ID) { alert('当前账号尚未被分配知识库，请联系公司管理员在「成员」中把您加入知识库'); return; }
+        if (isReadonly()) { alert('当前为只读成员，仅可提问，不能上传文档'); return; }
+        document.getElementById('fileInput').click();
+    }
+
+    dropZone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        dropZone.style.backgroundColor = '#ecf6fd';
+    });
+
+    dropZone.addEventListener('dragleave', (e) => {
+        e.preventDefault();
+        dropZone.style.backgroundColor = '';
+    });
+
+    dropZone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dropZone.style.backgroundColor = '';
+        handleFiles(e.dataTransfer.files);
+    });
+
+    fileInput.addEventListener('change', (e) => {
+        handleFiles(e.target.files);
+    });
+
+    function handleFiles(files) {
+        if (!TOKEN) { alert('请先登录'); return; }
+        if (!KB_ID) { alert('当前账号尚未被分配知识库，请联系公司管理员在「成员」中把您加入知识库'); return; }
+        if (isReadonly()) { alert('当前为只读成员，仅可提问，不能上传文档'); return; }
+        Array.from(files).forEach(uploadFile);
+    }
+
+    // 上传后刷新配额用量显示
+    async function refreshQuota(){
+        try {
+            const r = await fetch(`${API_BASE}/api/auth/me`, {headers: authHeaders()});
+            if (r.status === 401) { handle401(); return; }
+            if (r.ok) { const d = await r.json(); QUOTA = d.quota || QUOTA; KBS = d.kbs || KBS; renderAuth(); }
+        } catch (_) {}
+    }
+
+    function updateProgressBar(bar, percentage) {
+        bar.style.width = percentage + '%';
+        if (percentage >= 100) {
+            bar.style.backgroundColor = '#3498db'; // 蓝色
+        } else {
+            bar.style.backgroundColor = '#f39c12'; // 橘红色
+        }
+    }
+
+    async function uploadFile(file) {
+        // 创建文件项UI
+        const id = 'file-' + Math.random().toString(36).substr(2, 9);
+        const html = `
+            <div class="file-item" id="${id}">
+                <div class="file-info">
+                    <span class="file-name">${escapeHtml(file.name)}</span>
+                    <span class="file-size">${(file.size / 1024).toFixed(2)} KB</span>
+                    <div class="progress-bar-container">
+                        <div class="progress-bar"></div>
+                    </div>
+                    <details class="log-details">
+                        <summary>日志（点击展开）</summary>
+                        <ul class="log-list"></ul>
+                    </details>
+                </div>
+                <div class="status-badge status-uploading">上传中...</div>
+            </div>
+        `;
+        fileList.insertAdjacentHTML('afterbegin', html);
+        const itemEl = document.getElementById(id);
+        const statusBadge = itemEl.querySelector('.status-badge');
+        const progressBar = itemEl.querySelector('.progress-bar');
+        const progressContainer = itemEl.querySelector('.progress-bar-container');
+        const logDetails = itemEl.querySelector('.log-details');
+        const logSummary = itemEl.querySelector('.log-details summary');
+        const logListEl = itemEl.querySelector('.log-list');
+
+        // 构建FormData
+        const formData = new FormData();
+        formData.append('files', file);
+
+        try {
+            // 1. 上传文件
+            progressContainer.style.display = 'block';
+            // 模拟上传进度
+            updateProgressBar(progressBar, 50);
+
+            const response = await fetch(`${API_BASE}/upload`, {
+                method: 'POST',
+                headers: authHeaders(),
+                body: formData
+            });
+
+            if (response.status === 401) {
+                handle401();
+                statusBadge.textContent = '登录已失效';
+                statusBadge.className = 'status-badge status-error';
+                return;
+            }
+            if (!response.ok) {
+                let detail = '';
+                try { detail = (await response.json()).detail || ''; } catch (_) {}
+                throw new Error(detail || ('Upload failed (' + response.status + ')'));
+            }
+            
+            const result = await response.json();
+            const taskId = result.task_ids[0]; // 假设一次传一个或取第一个
+            refreshQuota();
+
+            // 上传完成，进入处理中，进度固定为30%
+            updateProgressBar(progressBar, 30);
+            statusBadge.textContent = '处理中...';
+            statusBadge.className = 'status-badge status-processing';
+
+            // 2. 轮询状态
+            pollStatus(taskId, itemEl);
+
+        } catch (error) {
+            console.error(error);
+            statusBadge.textContent = '失败';
+            statusBadge.className = 'status-badge status-error';
+            logSummary.textContent = '失败原因：' + (error.message || error);
+            logDetails.open = true;
+        }
+    }
+
+    function normalizeDoneLog(text) {
+        // 后端可能返回中文节点名，也可能已拼接“已完成”
+        if (typeof text !== 'string') return String(text);
+        return text.endsWith('已完成') ? text : `${text}已完成`;
+    }
+
+    function normalizeRunningLog(text) {
+        // 后端可能返回中文节点名，也可能已拼接“正在进行.../处理中...”
+        if (typeof text !== 'string') return String(text);
+        if (text.startsWith('正在进行')) return text.endsWith('...') ? text : `${text}...`;
+        return `正在进行${text}...`;
+    }
+
+    function renderLogs(itemEl, doneList, runningList) {
+        const logSummary = itemEl.querySelector('.log-details summary');
+        const logListEl = itemEl.querySelector('.log-list');
+        const logDetails = itemEl.querySelector('.log-details');
+
+        const done = Array.isArray(doneList) ? doneList : [];
+        const running = Array.isArray(runningList) ? runningList : [];
+
+        // 更新 summary（即使收起也能看到进度）
+        logSummary.textContent = `日志（已完成${done.length}，进行中${running.length}，点击展开）`;
+
+        // 清空并重建列表
+        logListEl.innerHTML = '';
+        const lines = [
+            ...done.map(normalizeDoneLog),
+            ...running.map(normalizeRunningLog),
+        ];
+
+        if (lines.length === 0) {
+            const li = document.createElement('li');
+            li.textContent = '暂无日志';
+            logListEl.appendChild(li);
+        } else {
+            for (const line of lines) {
+                const li = document.createElement('li');
+                li.textContent = line;
+                logListEl.appendChild(li);
+            }
+        }
+
+        // 如果没有任何日志，默认收起；否则保持用户选择
+        if (lines.length === 0) {
+            logDetails.open = false;
+        }
+    }
+
+    function pollStatus(taskId, itemEl) {
+        const statusBadge = itemEl.querySelector('.status-badge');
+        const progressBar = itemEl.querySelector('.progress-bar');
+        
+        const interval = setInterval(async () => {
+            try {
+                const res = await fetch(`${API_BASE}/status/${taskId}`, {headers: authHeaders()});
+                if (res.status === 403 || res.status === 401) { clearInterval(interval); statusBadge.textContent='未授权'; statusBadge.className='status-badge status-error'; return; }
+                const data = await res.json();
+
+                // 渲染日志（done/running）
+                renderLogs(itemEl, data.done_list, data.running_list);
+                
+                if (data.status === 'completed') {
+                    statusBadge.textContent = '已完成';
+                    statusBadge.className = 'status-badge status-completed';
+                    updateProgressBar(progressBar, 100);
+                    clearInterval(interval);
+                } else if (data.status === 'processing') {
+                    // 保持处理中状态
+                    statusBadge.textContent = '处理中...';
+                    // 确保进度为30%
+                     updateProgressBar(progressBar, 30);
+                } else if (data.status === 'failed') {
+                    statusBadge.textContent = '失败';
+                    statusBadge.className = 'status-badge status-error';
+                    clearInterval(interval);
+                }
+            } catch (e) {
+                console.error('Polling error', e);
+            }
+        }, 2000); // 每2秒轮询一次
+    }
+</script>
+
+</body>
+</html>
