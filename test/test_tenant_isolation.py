@@ -223,6 +223,107 @@ class TenantIsolationTest(unittest.TestCase):
         self.assertNotIn("alice", names)
         self.assertNotIn("bob", names)
 
+    # ---------- 文档列表与删除（删除仅 owner） ----------
+    def test_10b_document_delete_requires_owner(self):
+        from unittest.mock import patch
+
+        # charlie 设为 member（test_09 已被移除）
+        r = api.post(
+            f"/api/kb/{self.alice_kb}/members",
+            headers=bearer(self.alice_token),
+            json={"username": "charlie", "role": "member"},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+
+        task_id = str(uuid.uuid4())
+        conn = tenant._connect()
+        try:
+            conn.execute(
+                "INSERT INTO kb_document (kb_id, tenant_id, filename, size, task_id, uploaded_by, status, created_at, item_name) "
+                "VALUES (?, ?, ?, ?, ?, ?, 'completed', ?, ?)",
+                (self.alice_kb, self.alice_tenant, "删除权限测试.pdf", 1234, task_id, self.alice_id, "2026-12-30 09:00:00", "测试主体"),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        # 未登录 401；跨租户 403
+        self.assertEqual(api.get(f"/api/kb/{self.alice_kb}/documents").status_code, 401)
+        self.assertEqual(api.delete(f"/api/kb/{self.alice_kb}/documents/{task_id}").status_code, 401)
+        self.assertEqual(
+            api.delete(f"/api/kb/{self.alice_kb}/documents/{task_id}", headers=bearer(self.bob_token)).status_code, 403
+        )
+        # 成员（member）可查看列表，但删除（敏感操作）被拒绝
+        lst = api.get(f"/api/kb/{self.alice_kb}/documents", headers=bearer(self.charlie_token))
+        self.assertEqual(lst.status_code, 200)
+        self.assertIn(task_id, [d["task_id"] for d in lst.json()["documents"]])
+        r_member = api.delete(f"/api/kb/{self.alice_kb}/documents/{task_id}", headers=bearer(self.charlie_token))
+        self.assertEqual(r_member.status_code, 403)
+
+        # 只读成员同样不可删除
+        api.post(
+            f"/api/kb/{self.alice_kb}/members",
+            headers=bearer(self.alice_token),
+            json={"username": "charlie", "role": "viewer"},
+        )
+        self.assertEqual(
+            api.delete(f"/api/kb/{self.alice_kb}/documents/{task_id}", headers=bearer(self.charlie_token)).status_code,
+            403,
+        )
+
+        # 不存在的文档 → 404
+        self.assertEqual(
+            api.delete(f"/api/kb/{self.alice_kb}/documents/{uuid.uuid4()}", headers=bearer(self.alice_token)).status_code,
+            404,
+        )
+
+        # 所有者删除成功：清理向量与文件的动作被调用，台账被删除（隔离 Milvus/文件依赖）
+        with patch(
+            "app.import_process.document_cleanup.delete_document_assets",
+            return_value={"item_names": ["测试主体"], "milvus_deleted": True, "files": {}},
+        ) as mocked:
+            r_owner = api.delete(
+                f"/api/kb/{self.alice_kb}/documents/{task_id}", headers=bearer(self.alice_token)
+            )
+        self.assertEqual(r_owner.status_code, 200, r_owner.text)
+        self.assertTrue(r_owner.json()["deleted"])
+        self.assertGreaterEqual(r_owner.json()["records_removed"], 1)
+        mocked.assert_called_once()
+
+        # 台账已删除：列表里不再出现，再删返回 404
+        lst2 = api.get(f"/api/kb/{self.alice_kb}/documents", headers=bearer(self.alice_token))
+        self.assertNotIn(task_id, [d["task_id"] for d in lst2.json()["documents"]])
+        self.assertEqual(
+            api.delete(f"/api/kb/{self.alice_kb}/documents/{task_id}", headers=bearer(self.alice_token)).status_code,
+            404,
+        )
+
+        # 导入中的文档不允许删除 → 409
+        running_task = str(uuid.uuid4())
+        conn = tenant._connect()
+        try:
+            conn.execute(
+                "INSERT INTO kb_document (kb_id, tenant_id, filename, size, task_id, uploaded_by, status, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, 'processing', ?)",
+                (self.alice_kb, self.alice_tenant, "导入中.pdf", 1, running_task, self.alice_id, "2026-12-30 09:05:00"),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        self.assertEqual(
+            api.delete(
+                f"/api/kb/{self.alice_kb}/documents/{running_task}", headers=bearer(self.alice_token)
+            ).status_code,
+            409,
+        )
+        # 清掉本用例插入的“导入中”台账，避免影响后续配额统计
+        conn = tenant._connect()
+        try:
+            conn.execute("DELETE FROM kb_document WHERE task_id = ?", (running_task,))
+            conn.commit()
+        finally:
+            conn.close()
+
     # ---------- 配额 ----------
     def test_11_kb_quota(self):
         # A 租户只有 alice 注册时的默认库 1 个（charlie 加入不再自动建库），配额 3：还能建 2 个，再建 429

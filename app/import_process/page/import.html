@@ -169,6 +169,24 @@
         .role-owner { background:#e0edff; color:#1d4ed8; }
         .role-member { background:#e7f8ef; color:#15803d; }
         .role-viewer { background:#f1f5f9; color:#475569; }
+
+        /* ===== 已上传文档列表与删除（仅 owner 可删除） ===== */
+        .doc-section { margin-top: 18px; border:1px solid #e2e8f0; border-radius:8px; padding:12px 14px; }
+        .doc-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; font-size:14px; font-weight:600; color:#2c3e50; }
+        .doc-hint { font-size:12px; color:#64748b; font-weight:400; }
+        .doc-msg { font-size:12px; color:#e74c3c; min-height:16px; margin-bottom:6px; }
+        .doc-table { width:100%; border-collapse:collapse; font-size:13px; }
+        .doc-table th, .doc-table td { text-align:left; padding:7px 8px; border-bottom:1px solid #eef2f7; vertical-align:middle; }
+        .doc-table th { color:#64748b; font-weight:500; font-size:12px; }
+        .doc-name { max-width:260px; word-break:break-all; color:#1f2937; }
+        .doc-tag { display:inline-block; padding:1px 8px; border-radius:10px; font-size:12px; }
+        .doc-tag-completed { background:#e7f8ef; color:#15803d; }
+        .doc-tag-processing { background:#e0edff; color:#1d4ed8; }
+        .doc-tag-failed { background:#fdecec; color:#b91c1c; }
+        .doc-tag-pending { background:#f1f5f9; color:#475569; }
+        .btn-danger { background:#e74c3c; color:#fff; border:none; padding:4px 10px; border-radius:5px; cursor:pointer; font-size:12px; }
+        .btn-danger:hover { background:#c0392b; }
+        .doc-empty { font-size:12px; color:#94a3b8; padding:8px 2px; }
     </style>
 </head>
 <body>
@@ -235,6 +253,15 @@
         <input type="file" id="fileInput" class="file-input" multiple accept=".pdf,.md">
     </div>
 
+    <div class="doc-section" id="docSection">
+        <div class="doc-head">
+            <span>已上传文档</span>
+            <span class="doc-hint" id="docRoleHint"></span>
+        </div>
+        <div class="doc-msg" id="docMsg"></div>
+        <div id="docList" class="doc-empty">登录并选择知识库后查看文档</div>
+    </div>
+
     <div id="fileList" class="file-list">
         <!-- 文件列表将在这里生成 -->
     </div>
@@ -269,6 +296,7 @@
         TOKEN = ''; KB_ID = ''; KBS = []; QUOTA = null; window.__user = null;
         localStorage.removeItem('rag_token'); localStorage.removeItem('rag_kb_id');
         renderAuth();
+        loadDocuments();
     }
     function showAuthMsg(msg) { document.getElementById('authMsg').textContent = msg || ''; }
     function renderAuth() {
@@ -311,6 +339,7 @@
         localStorage.setItem('rag_token', TOKEN);
         localStorage.setItem('rag_kb_id', KB_ID);
         renderAuth();
+        loadDocuments();
     }
     async function doLogin() {
         showAuthMsg('');
@@ -338,11 +367,13 @@
         TOKEN = ''; KB_ID = ''; KBS = []; QUOTA = null; window.__user = null;
         localStorage.removeItem('rag_token'); localStorage.removeItem('rag_kb_id');
         renderAuth();
+        loadDocuments();
     }
     function onKbChange() {
         KB_ID = document.getElementById('kbSelect').value;
         localStorage.setItem('rag_kb_id', KB_ID);
         renderAuth();
+        loadDocuments();
     }
     async function initAuth() {
         if (!TOKEN) { renderAuth(); return; }
@@ -355,6 +386,7 @@
             localStorage.setItem('rag_kb_id', KB_ID);
         } catch (e) { TOKEN = ''; KBS = []; QUOTA = null; }
         renderAuth();
+        loadDocuments();
     }
     initAuth();
 
@@ -486,6 +518,63 @@
         Array.from(files).forEach(uploadFile);
     }
 
+    // ===== 多租户：已上传文档列表与删除（删除仅 owner 可操作） =====
+    const DOC_STATUS_LABEL = {pending:'等待处理', processing:'处理中', completed:'已完成', failed:'失败'};
+    function fmtBytes(n){ n = Number(n||0); if (n >= 1048576) return (n/1048576).toFixed(2) + ' MB'; if (n >= 1024) return (n/1024).toFixed(1) + ' KB'; return n + ' B'; }
+    async function loadDocuments(){
+        const box = document.getElementById('docList');
+        const hint = document.getElementById('docRoleHint');
+        const msg = document.getElementById('docMsg');
+        if (msg) msg.textContent = '';
+        if (!TOKEN || !KB_ID) {
+            hint.textContent = '';
+            box.className = 'doc-empty';
+            box.textContent = '登录并选择知识库后查看文档';
+            return;
+        }
+        hint.textContent = isOwner() ? '你是所有者：可删除文档（删除会同时清理向量、图片与原文，不可恢复）' : '仅所有者可删除文档';
+        try {
+            const r = await fetch(`${API_BASE}/api/kb/${encodeURIComponent(KB_ID)}/documents`, {headers: authHeaders()});
+            if (r.status === 401) { handle401(); return; }
+            const d = await r.json();
+            if (!r.ok) { box.className = 'doc-empty'; box.textContent = d.detail || '加载文档列表失败'; return; }
+            const docs = d.documents || [];
+            if (!docs.length) { box.className = 'doc-empty'; box.textContent = '当前知识库还没有上传文档'; return; }
+            const owner = isOwner();
+            box.className = '';
+            box.innerHTML = `<table class="doc-table"><thead><tr><th>文件名</th><th style="width:80px">状态</th><th style="width:80px">大小</th><th style="width:80px">上传人</th><th style="width:130px">上传时间</th>${owner ? '<th style="width:64px">操作</th>' : ''}</tr></thead><tbody>` +
+                docs.map(x => {
+                    const st = x.status || 'pending';
+                    const busy = st === 'pending' || st === 'processing';
+                    const btn = (owner && !busy)
+                        ? `<button class="btn-danger" data-task="${escapeHtml(x.task_id)}" data-name="${escapeHtml(x.filename)}" onclick="deleteDocument(this.dataset.task, this.dataset.name)">删除</button>`
+                        : '';
+                    return `<tr><td class="doc-name">${escapeHtml(x.filename)}</td><td><span class="doc-tag doc-tag-${escapeHtml(st)}">${DOC_STATUS_LABEL[st] || escapeHtml(st)}</span></td><td>${fmtBytes(x.size)}</td><td>${escapeHtml(x.uploaded_by_name || '')}</td><td>${escapeHtml(x.created_at || '')}</td>${owner ? `<td>${btn}</td>` : ''}</tr>`;
+                }).join('') + '</tbody></table>';
+        } catch (e) {
+            box.className = 'doc-empty';
+            box.textContent = '加载文档列表失败：' + (e.message || e);
+        }
+    }
+    async function deleteDocument(taskId, name){
+        if (!confirm(`确定删除文档「${name}」吗？\n删除会同时清理该文档的向量切片、主体索引、图片和原文，且不可恢复。`)) return;
+        const msg = document.getElementById('docMsg');
+        msg.textContent = '';
+        try {
+            const r = await fetch(`${API_BASE}/api/kb/${encodeURIComponent(KB_ID)}/documents/${encodeURIComponent(taskId)}`, {method:'DELETE', headers: authHeaders()});
+            if (r.status === 401) { handle401(); return; }
+            const d = await r.json();
+            if (!r.ok) throw new Error(d.detail || '删除失败');
+            msg.style.color = '#15803d';
+            msg.textContent = '已删除：' + (d.filename || name);
+            await refreshQuota();
+            await loadDocuments();
+        } catch (e) {
+            msg.style.color = '#e74c3c';
+            msg.textContent = e.message || String(e);
+        }
+    }
+
     // 上传后刷新配额用量显示
     async function refreshQuota(){
         try {
@@ -563,6 +652,7 @@
             const result = await response.json();
             const taskId = result.task_ids[0]; // 假设一次传一个或取第一个
             refreshQuota();
+            loadDocuments();
 
             // 上传完成，进入处理中，进度固定为30%
             updateProgressBar(progressBar, 30);
@@ -648,6 +738,8 @@
                     statusBadge.className = 'status-badge status-completed';
                     updateProgressBar(progressBar, 100);
                     clearInterval(interval);
+                    refreshQuota();
+                    loadDocuments();
                 } else if (data.status === 'processing') {
                     // 保持处理中状态
                     statusBadge.textContent = '处理中...';

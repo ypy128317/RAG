@@ -152,6 +152,8 @@ def init_db() -> None:
             _ensure_column(conn, "tenant", "max_kbs", "INTEGER")
             # 租户管理员（创建该租户的用户），邀请码等租户级操作只对他开放
             _ensure_column(conn, "tenant", "owner_user_id", "INTEGER")
+            # kb_document 记录识别出的主体名（item_name），删除文档时据此清理 Milvus 切片与主体索引
+            _ensure_column(conn, "kb_document", "item_name", "TEXT")
             conn.execute(
                 "UPDATE tenant SET owner_user_id = "
                 "(SELECT MIN(id) FROM sys_user WHERE sys_user.tenant_id = tenant.id) "
@@ -326,6 +328,17 @@ def require_kb_write(user: Dict[str, Any], kb_id: Optional[str]) -> Dict[str, An
     return access
 
 
+def require_kb_owner(user: Dict[str, Any], kb_id: Optional[str]) -> Dict[str, Any]:
+    """敏感操作鉴权（删除文档、管理成员等）：必须是知识库 owner"""
+    access = require_kb_access(user, kb_id)
+    if access["role"] != "owner":
+        logger.warning(
+            f"非所有者敏感操作被拒绝：user={user['username']} kb_id={kb_id} role={access['role']}"
+        )
+        raise HTTPException(status_code=403, detail="只有知识库所有者可以执行该操作")
+    return access
+
+
 # --------------------------
 # 租户配额
 # --------------------------
@@ -455,13 +468,80 @@ def register_document(kb_id: str, tenant_id: int, filename: str, size: int, task
             conn.close()
 
 
-def update_document_status(task_id: str, status: str) -> None:
-    """导入任务结束时同步文档状态（pending / processing / completed / failed）"""
+def update_document_status(task_id: str, status: str, item_name: Optional[str] = None) -> None:
+    """导入任务结束时同步文档状态（pending / processing / completed / failed），并记录识别出的主体名"""
+    clean_item = (item_name or "").strip() or None
     with _db_lock:
         conn = _connect()
         try:
-            conn.execute("UPDATE kb_document SET status = ? WHERE task_id = ?", (status, task_id))
+            if clean_item:
+                conn.execute(
+                    "UPDATE kb_document SET status = ?, item_name = ? WHERE task_id = ?",
+                    (status, clean_item[:255], task_id),
+                )
+            else:
+                conn.execute("UPDATE kb_document SET status = ? WHERE task_id = ?", (status, task_id))
             conn.commit()
+        finally:
+            conn.close()
+
+
+def list_kb_documents(kb_id: str) -> List[Dict[str, Any]]:
+    """知识库内已上传文档列表（所有成员可见，用于展示与删除入口判断）"""
+    conn = _connect()
+    try:
+        rows = conn.execute(
+            """
+            SELECT d.task_id, d.filename, d.size, d.status, d.created_at, d.uploaded_by,
+                   COALESCE(u.username, '') AS uploaded_by_name, COALESCE(d.item_name, '') AS item_name
+            FROM kb_document d LEFT JOIN sys_user u ON u.id = d.uploaded_by
+            WHERE d.kb_id = ?
+            ORDER BY d.created_at DESC, d.id DESC
+            """,
+            (kb_id,),
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def get_kb_document(kb_id: str, task_id: str) -> Optional[Dict[str, Any]]:
+    """按知识库 + 任务ID取单条文档记录；不存在返回 None"""
+    conn = _connect()
+    try:
+        row = conn.execute(
+            """
+            SELECT d.id, d.kb_id, d.tenant_id, d.task_id, d.filename, d.size, d.status,
+                   d.created_at, d.uploaded_by, COALESCE(d.item_name, '') AS item_name
+            FROM kb_document d
+            WHERE d.kb_id = ? AND d.task_id = ?
+            """,
+            (kb_id, task_id),
+        ).fetchone()
+        return dict(row) if row else None
+    finally:
+        conn.close()
+
+
+def delete_kb_document_records(kb_id: str, task_id: str, item_names: Optional[List[str]] = None) -> int:
+    """删除文档台账（释放配额）。同一知识库内相同 item_name 的重复上传记录一并清理，
+    与 Milvus 按 (kb_id, item_name) 覆盖写入的模型保持一致。"""
+    names = [str(n).strip() for n in (item_names or []) if str(n).strip()]
+    with _db_lock:
+        conn = _connect()
+        try:
+            if names:
+                marks = ",".join("?" for _ in names)
+                cur = conn.execute(
+                    f"DELETE FROM kb_document WHERE kb_id = ? AND (task_id = ? OR item_name IN ({marks}))",
+                    (kb_id, task_id, *names),
+                )
+            else:
+                cur = conn.execute(
+                    "DELETE FROM kb_document WHERE kb_id = ? AND task_id = ?", (kb_id, task_id)
+                )
+            conn.commit()
+            return cur.rowcount
         finally:
             conn.close()
 
@@ -789,6 +869,53 @@ def api_member_candidates(kb_id: str, user: Dict[str, Any] = Depends(get_current
         if u["id"] not in joined
     ]
     return {"kb_id": kb_id, "candidates": candidates}
+
+
+@auth_router.get("/kb/{kb_id}/documents", summary="知识库文档列表（库成员均可查看）")
+def api_list_documents(kb_id: str, user: Dict[str, Any] = Depends(get_current_user)):
+    require_kb_access(user, kb_id)
+    return {"kb_id": kb_id, "documents": list_kb_documents(kb_id)}
+
+
+@auth_router.delete("/kb/{kb_id}/documents/{task_id}", summary="删除知识库文档（仅 owner，敏感操作）")
+def api_delete_document(kb_id: str, task_id: str, user: Dict[str, Any] = Depends(get_current_user)):
+    """删除文档：校验 owner → 清理 Milvus 切片/主体索引与本地文件 → 删除台账并释放配额。
+    与上传不同，删除是破坏性操作且不可恢复，所以单独要求 owner 权限。"""
+    access = require_kb_owner(user, kb_id)
+    doc = get_kb_document(kb_id, task_id)
+    if not doc:
+        raise HTTPException(status_code=404, detail="文档不存在或已删除")
+    if doc.get("status") in ("pending", "processing"):
+        raise HTTPException(status_code=409, detail="文档仍在导入中，暂不能删除")
+
+    # 延迟导入：避免 tenant 模块在纯鉴权测试/启动时加载 Milvus 等重依赖
+    from app.import_process.document_cleanup import delete_document_assets
+
+    try:
+        assets = delete_document_assets(kb_id, doc)
+    except Exception as e:
+        logger.error(
+            f"删除文档失败：kb_id={kb_id} task_id={task_id} filename={doc.get('filename')} 原因={e}",
+            exc_info=True,
+        )
+        raise HTTPException(status_code=503, detail=f"清理文档索引或文件失败，未删除台账：{e}")
+
+    item_names = assets.get("item_names") or ([doc["item_name"]] if doc.get("item_name") else [])
+    removed = delete_kb_document_records(kb_id, task_id, item_names)
+    logger.info(
+        f"敏感操作-删除文档：operator={user['username']} kb_id={kb_id} task_id={task_id} "
+        f"filename={doc.get('filename')} item_names={item_names} records_removed={removed} "
+        f"chunks_deleted={assets.get('chunks_deleted', False)} files={assets.get('files')}"
+    )
+    return {
+        "deleted": True,
+        "kb_id": kb_id,
+        "task_id": task_id,
+        "filename": doc.get("filename"),
+        "item_names": item_names,
+        "records_removed": removed,
+        "assets": assets,
+    }
 
 
 @auth_router.get("/quota", summary="当前租户配额与用量")

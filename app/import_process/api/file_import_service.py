@@ -120,6 +120,7 @@ def run_graph_task(task_id: str, local_dir: str, local_file_path: str, kb_id: st
 
         # 3. 流式执行LangGraph全流程（stream模式：实时获取每个节点的执行结果）
         #    串行执行：拿不到锁说明已有导入在跑，这里阻塞等待，避免并发压垮嵌入式 Milvus
+        item_name = ""
         if not _IMPORT_LOCK.acquire(blocking=False):
             logger.info(f"[{task_id}] 已有导入任务正在执行，本任务排队等待前一个任务完成...")
             _IMPORT_LOCK.acquire()
@@ -130,12 +131,17 @@ def run_graph_task(task_id: str, local_dir: str, local_file_path: str, kb_id: st
                     logger.info(f"[{task_id}] LangGraph节点执行完成：{node_name}")
                     # 将完成的节点名加入【已完成列表】，前端轮询/status/{task_id}可实时获取
                     add_done_task(task_id, node_name)
+                    # 主体识别节点产出的 item_name 回写台账，删除文档时按它精确清理 Milvus
+                    if isinstance(node_result, dict):
+                        cand = str(node_result.get("item_name") or "").strip()
+                        if cand:
+                            item_name = cand
         finally:
             _IMPORT_LOCK.release()
 
         # 4. 全流程执行完成，更新任务全局状态为：已完成
         update_task_status(task_id, "completed")
-        update_document_status(task_id, "completed")
+        update_document_status(task_id, "completed", item_name or None)
         logger.info(f"[{task_id}] LangGraph全流程执行完毕，任务完成")
 
     except Exception as e:
