@@ -68,7 +68,7 @@ jobs:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
         run: |
           ssh -i ~/.ssh/id_ed25519 "root@${SERVER_HOST}" \
-            "bash /opt/zhanggui-zhiku_gha_staging/deploy/server_setup.sh --public-ip ${SERVER_HOST} --skip-vectors"
+            "bash /opt/zhanggui-zhiku_gha_staging/deploy/server_setup.sh --public-ip ${SERVER_HOST} --staging /opt/zhanggui-zhiku_gha_staging --skip-vectors"
 
       - name: 公网健康检查
         env:

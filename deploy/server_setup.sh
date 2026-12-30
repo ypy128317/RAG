@@ -6,6 +6,7 @@
 #   --public-ip IP          公网 IP（用于 .env 中的 CORS 与图片 URL）
 #   --rebuild-vectors       强制重建 Milvus 向量（默认首次部署自动重建）
 #   --skip-vectors          跳过向量重建
+#   --staging DIR           代码暂存目录（默认 /opt/zhanggui-zhiku_staging，CI 传入 gha 暂存目录）
 #   --rollback              回滚到上一个备份
 
 set -euo pipefail
@@ -21,6 +22,7 @@ DO_ROLLBACK=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --public-ip) PUBLIC_IP="$2"; shift 2 ;;
+    --staging) STAGING_DIR="$2"; shift 2 ;;
     --rebuild-vectors) REBUILD="yes"; shift ;;
     --skip-vectors) REBUILD="no"; shift ;;
     --rollback) DO_ROLLBACK=1; shift ;;
