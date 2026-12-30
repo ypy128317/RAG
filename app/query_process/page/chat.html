@@ -4,6 +4,15 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1.0" />
   <title>掌柜智库知识库</title>
+  <script>
+    // 首帧前读取本地登录态，避免已登录用户看到登录框/遮罩闪一下
+    (function(){
+      try {
+        var has = !!localStorage.getItem('rag_token') || /(?:^#|&)token=/.test(location.hash || '');
+        document.documentElement.setAttribute('data-authed', has ? '1' : '0');
+      } catch(e){}
+    })();
+  </script>
   <style>
     :root{
       --bg:#f3f5f7;
@@ -261,6 +270,7 @@
 
     /* ===== 多租户：登录遮罩与顶部库选择 ===== */
     .auth-mask{position:fixed;inset:0;background:rgba(15,23,42,.5);display:flex;align-items:center;justify-content:center;z-index:99}
+    html[data-authed="1"] .auth-mask{display:none!important}
     .auth-card{background:#fff;border-radius:14px;padding:24px;width:380px;box-shadow:var(--shadow);font-size:13px}
     .auth-card h3{margin:0 0 4px;font-size:16px}
     .auth-card p{margin:0 0 14px;color:var(--muted);font-size:12px}
@@ -371,7 +381,10 @@
       if(KB_ID) h['X-KB-Id'] = KB_ID;
       return h;
     }
-    function showAuthMask(show){ document.getElementById('authMask').style.display = show ? 'flex' : 'none'; }
+    function showAuthMask(show){
+      document.getElementById('authMask').style.display = show ? 'flex' : 'none';
+      document.documentElement.setAttribute('data-authed', show ? '0' : '1');
+    }
     function renderTopbar(){
       const authed = !!TOKEN;
       const logged = authed && !!KB_ID;

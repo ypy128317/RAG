@@ -4,6 +4,10 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>文件导入服务</title>
+    <script>
+        // 首帧前读取本地登录态，避免已登录用户看到登录表单闪一下
+        (function(){ try { document.documentElement.setAttribute('data-authed', localStorage.getItem('rag_token') ? '1' : '0'); } catch(e){} })();
+    </script>
     <style>
         body {
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
@@ -144,6 +148,7 @@
 
         /* ===== 多租户：登录与知识库选择 ===== */
         .auth-box { background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:12px 14px; margin-bottom:16px; font-size:14px; }
+        html[data-authed="1"] #authLoggedOut { display:none !important; }
         .auth-row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:8px; }
         .auth-box input { padding:7px 9px; border:1px solid #cbd5e1; border-radius:5px; font-size:13px; outline:none; }
         .auth-box select { padding:7px 9px; border:1px solid #cbd5e1; border-radius:5px; font-size:13px; }
@@ -302,6 +307,7 @@
     function showAuthMsg(msg) { document.getElementById('authMsg').textContent = msg || ''; }
     function renderAuth() {
         const logged = !!TOKEN;
+        document.documentElement.setAttribute('data-authed', logged ? '1' : '0');
         document.getElementById('authLoggedOut').style.display = logged ? 'none' : 'block';
         document.getElementById('authLoggedIn').style.display = logged ? 'block' : 'none';
         if (logged) {
