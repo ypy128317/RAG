@@ -303,6 +303,7 @@
         </label>
         <span class="pill" id="apiPill">API: 未连接</span>
         <span class="pill" id="whoPill">未登录</span>
+        <a class="btn" id="btnGoImport" href="/import.html" style="display:none;text-decoration:none;align-items:center;">导入文档</a>
         <select id="kbSelect" style="display:none" title="当前知识库"></select>
         <button class="btn" id="btnLogout" style="display:none">退出</button>
         <button class="btn" id="btnClear">清空对话</button>
@@ -338,6 +339,15 @@
     const streamToggle = document.getElementById('streamToggle');
 
     // ===== 多租户：登录态、知识库选择、会话按知识库隔离 =====
+    // 跨页面共享登录：同一端口（云端 8001）下两页共用 localStorage；
+    // 若从其它端口（如本地 8010 导入页）带着 #token=... 跳转过来，本页接收后写入登录态
+    try {
+      const _m = (location.hash || '').match(/(?:^#|&)token=([^&]+)/);
+      if (_m) {
+        localStorage.setItem('rag_token', decodeURIComponent(_m[1]));
+        history.replaceState(null, '', location.pathname + location.search);
+      }
+    } catch (e) {}
     let TOKEN = localStorage.getItem('rag_token') || '';
     let KB_ID = localStorage.getItem('rag_kb_id') || '';
     let KBS = [];
@@ -367,6 +377,7 @@
       const logged = authed && !!KB_ID;
       showAuthMask(!authed);
       document.getElementById('btnLogout').style.display = authed ? '' : 'none';
+      document.getElementById('btnGoImport').style.display = authed ? '' : 'none';
       const sel = document.getElementById('kbSelect');
       sel.style.display = logged ? '' : 'none';
       if(authed){
@@ -1053,6 +1064,17 @@
     });
     apiHealth();
     setInterval(apiHealth, 5000);
+    // 登录态跨标签页共享：另一页登录/退出后本页自动同步（重新加载并按同一份登录态初始化）
+    window.addEventListener('storage', (e) => {
+      if (e.key === 'rag_token' || e.key === null) location.reload();
+    });
+    // 从其它端口登录后切回本页时，补一次本地登录态检查
+    window.addEventListener('focus', () => {
+      if (!TOKEN && localStorage.getItem('rag_token')) location.reload();
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && !TOKEN && localStorage.getItem('rag_token')) location.reload();
+    });
     initAuth();
     setTimeout(() => inputEl.focus(), 200);
   </script>
